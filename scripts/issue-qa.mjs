@@ -342,6 +342,25 @@ const messages = [
 let answer = "";
 let toolCalls = 0;
 const cache = new Map();
+const trace = [];
+
+function summarizeTool(name, result) {
+  if (result && result.error) return `错误：${String(result.error).slice(0, 150)}`;
+  switch (name) {
+    case "list_dir":
+      return `返回 ${Array.isArray(result) ? result.length : 0} 项`;
+    case "read_file":
+      return `第 ${result.from}–${result.to} 行（共 ${result.totalLines} 行）`;
+    case "search_repo":
+      return `命中 ${Array.isArray(result) ? result.length : 0} 个文件`;
+    case "web_search":
+      return `返回 ${Array.isArray(result) ? result.length : 0} 条结果`;
+    case "web_fetch":
+      return `${result.title || "无标题"}，${(result.content || "").length} 字符`;
+    default:
+      return "";
+  }
+}
 
 for (let round = 0; ; round += 1) {
   const data = await ds("/chat/completions", {
@@ -378,6 +397,7 @@ for (let round = 0; ; round += 1) {
     }
 
     const cacheKey = `${call.function.name}:${JSON.stringify(args)}`;
+    const startedAt = Date.now();
 
     let result;
     if (cache.has(cacheKey)) {
@@ -395,6 +415,13 @@ for (let round = 0; ; round += 1) {
       }
     }
 
+    trace.push({
+      name: call.function.name,
+      args,
+      summary: summarizeTool(call.function.name, result),
+      ms: Date.now() - startedAt,
+    });
+
     messages.push({
       role: "tool",
       tool_call_id: call.id,
@@ -405,11 +432,35 @@ for (let round = 0; ; round += 1) {
 
 if (!answer) answer = "抱歉，这个问题我暂时没有查到可靠信息，建议在 Issue 里补充细节，或等维护者回复。";
 
+/* ---------------- 工具过程（附在回答下面） ---------------- */
+
+function buildTrace() {
+  if (trace.length === 0) return "";
+  const totalMs = trace.reduce((sum, t) => sum + t.ms, 0);
+  const lines = [];
+  lines.push("<details>");
+  lines.push(`<summary>🔧 工具调用过程（${trace.length} 次，${(totalMs / 1000).toFixed(1)} 秒）</summary>`);
+  lines.push("");
+  trace.forEach((item, index) => {
+    const args = JSON.stringify(item.args).replace(/`/g, "'");
+    const shown = args.length > 200 ? args.slice(0, 200) + "…" : args;
+    lines.push(`${index + 1}. \`${item.name}\`（${(item.ms / 1000).toFixed(1)}s）`);
+    lines.push(`   - 参数：\`${shown}\``);
+    lines.push(`   - 结果：${item.summary}`);
+    lines.push("");
+  });
+  lines.push("</details>");
+  return lines.join("\n");
+}
+
+const traceText = buildTrace();
+const body = traceText ? `${answer}\n\n${traceText}` : answer;
+
 /* ---------------- 发布 ---------------- */
 
 if (DRY_RUN) {
   console.log("===== ANSWER =====");
-  console.log(answer);
+  console.log(body);
   console.log(`===== tools used: ${toolCalls} =====`);
   process.exit(0);
 }
@@ -422,7 +473,7 @@ await fetch(`${GH_API}/repos/${OWNER}/${NAME}/issues/${ISSUE_NUMBER}/comments`, 
     "Content-Type": "application/json",
     "User-Agent": "dsh-issue-qa",
   },
-  body: JSON.stringify({ body: answer }),
+  body: JSON.stringify({ body }),
   signal: AbortSignal.timeout(30000),
 }).then(async (res) => {
   if (!res.ok) throw new Error(`发评论失败 ${res.status}: ${(await res.text()).slice(0, 200)}`);
