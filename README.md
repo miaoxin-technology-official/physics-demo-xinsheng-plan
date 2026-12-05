@@ -294,6 +294,7 @@ Issue 里有两个 AI 触发词，一个只回答，一个会动手：
 细节：
 
 - 问答通道 [`issue-ai-reply.yml`](.github/workflows/issue-ai-reply.yml) 只有 `contents: read`，不碰仓库；模型可以按需调用只读工具（列目录、读文件、全库搜索），也可以调用 DeepSeek 官方搜索/抓取接口查外部资料，回答会带文件路径或来源链接。
+- 每次回答下方会附一段可折叠的「🔧 工具调用过程」，列出用了哪些工具、参数、结果和耗时。
 - 代码通道 [`issue-ai-code.yml`](.github/workflows/issue-ai-code.yml) 才有写权限，**只在明确写了 `@infer` 时触发**。
 - 两条通道都只处理 Issue，PR 评论不触发，也不检出任何 PR 分支上的代码；都不响应机器人自己的评论。
 - 每个问题/每次结果都会单独留一条评论，历史不会被后来的覆盖。
