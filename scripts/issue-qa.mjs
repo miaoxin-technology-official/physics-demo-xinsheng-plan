@@ -92,7 +92,7 @@ async function listDir(path = "") {
   }));
 }
 
-async function readFile(path) {
+async function readFile(path, offset = 1, limit = 2000) {
   const clean = String(path || "").replace(/^\/+|\/+$/g, "");
   if (!clean) throw new Error("path 不能为空");
   if (clean.includes("..") || clean.split("/").includes(".git")) throw new Error("路径不允许");
@@ -103,10 +103,31 @@ async function readFile(path) {
   if (!data.content) throw new Error("文件过大或不是普通文件");
   const buf = Buffer.from(data.content, "base64");
   if (buf.includes(0)) throw new Error("看起来是二进制文件，已跳过");
+
   const text = buf.toString("utf8");
-  return text.length > 500000
-    ? text.slice(0, 500000) + `\n\n（已截断，原文件约 ${text.length} 字符）`
-    : text;
+  const lines = text.split("\n");
+  const total = lines.length;
+
+  const start = Math.max(1, Math.floor(Number(offset)) || 1);
+  const count = Math.floor(Number(limit)) > 0 ? Math.floor(Number(limit)) : 2000;
+  const end = Math.min(total, start + count - 1);
+
+  if (start > total) throw new Error(`offset=${start} 超出文件行数（共 ${total} 行）`);
+
+  const body = [];
+  for (let i = start; i <= end; i += 1) body.push(`${i}\t${lines[i - 1]}`);
+
+  return {
+    path: clean,
+    totalLines: total,
+    from: start,
+    to: end,
+    content: body.join("\n"),
+    hint:
+      end < total
+        ? `还有 ${total - end} 行，可继续用 offset=${end + 1} 读取`
+        : "已到文件末尾",
+  };
 }
 
 async function searchRepo(query) {
@@ -179,10 +200,15 @@ const TOOLS = [
     type: "function",
     function: {
       name: "read_file",
-      description: "读取仓库里的一个文本文件，例如 README.md、CONTRIBUTING.md、某个课件的 index.html。",
+      description:
+        "按行读取仓库里的文本文件，返回带行号的内容。默认从第 1 行读 2000 行；文件更长时会提示剩余行数，可用 offset 继续读。适合大文件、HTML、长文档。",
       parameters: {
         type: "object",
-        properties: { path: { type: "string", description: "文件路径" } },
+        properties: {
+          path: { type: "string", description: "文件路径" },
+          offset: { type: "integer", description: "起始行号，从 1 开始，默认 1" },
+          limit: { type: "integer", description: "读取多少行，默认 2000" },
+        },
         required: ["path"],
       },
     },
@@ -233,7 +259,7 @@ async function runTool(name, args) {
     case "list_dir":
       return await listDir(args.path || "");
     case "read_file":
-      return await readFile(args.path);
+      return await readFile(args.path, args.offset, args.limit);
     case "search_repo":
       return await searchRepo(args.query);
     case "web_search":
