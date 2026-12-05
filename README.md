@@ -282,7 +282,7 @@ Issue 里有两个 AI 触发词，一个只回答，一个会动手：
 
 | 触发          | 背后是什么                             | 能做什么                                        | 会不会改仓库 |
 | ----------- | --------------------------------- | ------------------------------------------- | ------ |
-| `@deepseek` | 直接调用 DeepSeek 模型接口                | 回答问题；回答前会读本仓库的 README / CONTRIBUTING，按仓库约定答 | 不会     |
+| `@deepseek` | DeepSeek + 只读工具（读仓库、联网搜索/抓取） | 按需读仓库文件、联网查资料后回答；不改代码 | 不会 |
 | `@infer`    | `infer-action` Agent（会规划、读文件、跑命令） | 改文件、建分支、提交、开 PR                             | 会      |
 
 用法：
@@ -293,7 +293,7 @@ Issue 里有两个 AI 触发词，一个只回答，一个会动手：
 
 细节：
 
-- 问答通道 [`issue-ai-reply.yml`](.github/workflows/issue-ai-reply.yml) 只有 `contents: read`，不碰仓库；生成时会把仓库文档一起作为上下文，所以能回答「本仓库许可用哪个」「目录怎么命名」这类问题。
+- 问答通道 [`issue-ai-reply.yml`](.github/workflows/issue-ai-reply.yml) 只有 `contents: read`，不碰仓库；模型可以按需调用只读工具（列目录、读文件、全库搜索），也可以调用 DeepSeek 官方搜索/抓取接口查外部资料，回答会带文件路径或来源链接。
 - 代码通道 [`issue-ai-code.yml`](.github/workflows/issue-ai-code.yml) 才有写权限，**只在明确写了 `@infer` 时触发**。
 - 两条通道都只处理 Issue，PR 评论不触发，也不检出任何 PR 分支上的代码；都不响应机器人自己的评论。
 - 每个问题/每次结果都会单独留一条评论，历史不会被后来的覆盖。
