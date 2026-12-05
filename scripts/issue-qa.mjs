@@ -317,15 +317,19 @@ const messages = [
 
 let answer = "";
 let toolCalls = 0;
+const cache = new Map();
 
 for (let round = 0; round < MAX_ROUNDS; round += 1) {
+  // 最后一轮、或工具次数用完时，强制模型直接作答，避免一直查下去
+  const forceAnswer = round >= MAX_ROUNDS - 1 || toolCalls >= MAX_TOOL_CALLS;
+
   const data = await ds("/chat/completions", {
     model: "deepseek-flash",
     temperature: 0.3,
     max_tokens: 1600,
     messages,
     tools: TOOLS,
-    tool_choice: "auto",
+    tool_choice: forceAnswer ? "none" : "auto",
   });
 
   const msg = data.choices?.[0]?.message;
@@ -360,13 +364,22 @@ for (let round = 0; round < MAX_ROUNDS; round += 1) {
       args = {};
     }
 
+    const cacheKey = `${call.function.name}:${JSON.stringify(args)}`;
+
     let result;
-    try {
-      result = await runTool(call.function.name, args);
-      console.log(`[tool] ${call.function.name} ${JSON.stringify(args)} ok`);
-    } catch (err) {
-      result = { error: String(err.message || err) };
-      console.log(`[tool] ${call.function.name} ${JSON.stringify(args)} error: ${err.message}`);
+    if (cache.has(cacheKey)) {
+      result = cache.get(cacheKey);
+      console.log(`[tool] ${call.function.name} ${JSON.stringify(args)} cached`);
+    } else {
+      try {
+        result = await runTool(call.function.name, args);
+        cache.set(cacheKey, result);
+        console.log(`[tool] ${call.function.name} ${JSON.stringify(args)} ok`);
+      } catch (err) {
+        result = { error: String(err.message || err) };
+        cache.set(cacheKey, result);
+        console.log(`[tool] ${call.function.name} ${JSON.stringify(args)} error: ${err.message}`);
+      }
     }
 
     messages.push({
