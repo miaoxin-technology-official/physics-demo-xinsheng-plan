@@ -29,8 +29,6 @@ const DRY_RUN = process.env.DRY_RUN === "1";
 
 const GH_API = "https://api.github.com";
 const DS_API = "https://api.deepseek.com";
-const MAX_ROUNDS = 8;
-const MAX_TOOL_CALLS = 15;
 
 if (!TOKEN || !REPO || !ISSUE_NUMBER || !DS_KEY) {
   console.error("缺少 GITHUB_TOKEN / GITHUB_REPOSITORY / ISSUE_NUMBER / DEEPSEEK_API_KEY");
@@ -87,7 +85,7 @@ async function listDir(path = "") {
     `/repos/${OWNER}/${NAME}/contents/${encPath(clean)}?ref=${encodeURIComponent(BRANCH)}`,
   );
   const items = Array.isArray(data) ? data : [data];
-  return items.slice(0, 100).map((it) => ({
+  return items.slice(0, 500).map((it) => ({
     name: it.name,
     type: it.type === "dir" ? "dir" : "file",
     size: it.size,
@@ -106,8 +104,8 @@ async function readFile(path) {
   const buf = Buffer.from(data.content, "base64");
   if (buf.includes(0)) throw new Error("看起来是二进制文件，已跳过");
   const text = buf.toString("utf8");
-  return text.length > 20000
-    ? text.slice(0, 20000) + `\n\n（已截断，原文件约 ${text.length} 字符）`
+  return text.length > 500000
+    ? text.slice(0, 500000) + `\n\n（已截断，原文件约 ${text.length} 字符）`
     : text;
 }
 
@@ -143,7 +141,7 @@ async function webSearch(query, count = 5) {
     count: Math.min(Math.max(Number(count) || 5, 1), 10),
     need_content: false,
   });
-  return (data.results || []).slice(0, 6).map((r) => ({
+  return (data.results || []).slice(0, 10).map((r) => ({
     title: r.title,
     url: r.url,
     snippet: r.snippet,
@@ -158,7 +156,7 @@ async function webFetch(url) {
   const data = await ds("/v1/tools/fetch", { url: u });
   return {
     title: data.title || "",
-    content: (data.content || "").slice(0, 12000),
+    content: (data.content || "").slice(0, 60000),
   };
 }
 
@@ -319,17 +317,14 @@ let answer = "";
 let toolCalls = 0;
 const cache = new Map();
 
-for (let round = 0; round < MAX_ROUNDS; round += 1) {
-  // 最后一轮、或工具次数用完时，强制模型直接作答，避免一直查下去
-  const forceAnswer = round >= MAX_ROUNDS - 1 || toolCalls >= MAX_TOOL_CALLS;
-
+for (let round = 0; ; round += 1) {
   const data = await ds("/chat/completions", {
     model: "deepseek-flash",
     temperature: 0.3,
     max_tokens: 1600,
     messages,
     tools: TOOLS,
-    tool_choice: forceAnswer ? "none" : "auto",
+    tool_choice: "auto",
   });
 
   const msg = data.choices?.[0]?.message;
@@ -347,14 +342,6 @@ for (let round = 0; round < MAX_ROUNDS; round += 1) {
   }
 
   for (const call of msg.tool_calls) {
-    if (toolCalls >= MAX_TOOL_CALLS) {
-      messages.push({
-        role: "tool",
-        tool_call_id: call.id,
-        content: "已达到本次工具调用上限，请基于已有信息作答。",
-      });
-      continue;
-    }
     toolCalls += 1;
 
     let args = {};
@@ -385,7 +372,7 @@ for (let round = 0; round < MAX_ROUNDS; round += 1) {
     messages.push({
       role: "tool",
       tool_call_id: call.id,
-      content: JSON.stringify(result).slice(0, 20000),
+      content: JSON.stringify(result).slice(0, 200000),
     });
   }
 }

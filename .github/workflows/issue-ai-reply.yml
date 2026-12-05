@@ -31,7 +31,7 @@ jobs:
         contains(github.event.comment.body, '@deepseek') &&
         !contains(github.event.comment.body, '@infer')))
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 20
 
     steps:
       # 只检出默认分支，用于运行答疑脚本；不碰 PR 代码
